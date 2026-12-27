@@ -329,7 +329,7 @@ class FileController extends Controller
     /**
      * Download file
      */
-    public function download(FileModel $file): StreamedResponse|RedirectResponse
+    public function download(FileModel $file): StreamedResponse|RedirectResponse|View
     {
         // Check authorization: only owner, admin, or shared with 'edit' permission may download
         if (!Auth::user()->hasFilePermission($file, 'edit')) {
@@ -442,6 +442,11 @@ class FileController extends Controller
             session()->forget("file_access_{$file->id}_" . Auth::id() . "_redirect");
         }
 
+        // The PDF viewer loads its content in a second request, so allow it for 60 seconds
+        if ($sharedUser) {
+            session()->put("pdf_view_{$file->id}_" . Auth::id(), time() + 60);
+        }
+
         try {
             // Decrypt file content
             $decryptedContent = $this->encryptionService->decryptFile($file);
@@ -510,6 +515,13 @@ class FileController extends Controller
 
         if (!$file->isAvailable()) {
             abort(410, 'File is no longer available or has expired.');
+        }
+
+        // Do not serve a password-protected PDF unless the preview was just unlocked
+        $accessCheck = $this->accessManager->checkAccess($file, Auth::user());
+        if (!$accessCheck['allowed']
+            && time() > session()->get("pdf_view_{$file->id}_" . Auth::id(), 0)) {
+            abort(403, 'Unlock this file with its password first.');
         }
 
         try {

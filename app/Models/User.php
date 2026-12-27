@@ -123,6 +123,12 @@ class User extends Authenticatable
             return true;
         }
 
+        // A revoked share must block access, even if the user is also in a group
+        $share = $file->sharedUsers()->where('user_id', $this->id)->first();
+        if ($share && $share->pivot->isRevoked()) {
+            return false;
+        }
+
         $perm = $file->permissionForUser($this);
         if ($perm === null) {
             return $this->hasGroupFileAccess($file, $required);
